@@ -81,7 +81,7 @@ def preprocess_info(input_path, output_path, df_basket):
         'lifetime_spend_petfood', 'lifetime_spend_videogames'
     ]
     
-    # Extract temporary demographic features (with no missing values now) to guide KNN matching
+    # Extract temporary demographic features to guide KNN matching
     df_info['customer_gender'] = df_info['customer_gender'].fillna(df_info['customer_gender'].mode()[0])
     encoded_demographics = pd.get_dummies(df_info[['customer_gender', 'education_level']], dtype=int)
     
@@ -102,18 +102,18 @@ def preprocess_info(input_path, output_path, df_basket):
     scaler = StandardScaler()
     scaled_matching = scaler.fit_transform(matching_df)
     
-    # Fit and transform KNNImputer (n_neighbors=5)
+    # Fit and transform KNNImputer
     imputer = KNNImputer(n_neighbors=5)
     imputed_scaled = imputer.fit_transform(scaled_matching)
     
-    # Inverse transform to retrieve raw currencies/scales
+    # Inverse transform to retrieve raw scales
     imputed_raw = scaler.inverse_transform(imputed_scaled)
     imputed_df = pd.DataFrame(imputed_raw, columns=matching_cols)
     
     # Assign imputed spends back to original DataFrame
     df_info[spend_cols] = imputed_df[spend_cols]
             
-    # 5. Feature Engineering: Total Spend (Done after imputation to avoid missing sums)
+    # 5. Feature Engineering: Total Spend
     print("Computing total spending feature...")
     df_info['total_spend'] = df_info[spend_cols].sum(axis=1)
     
