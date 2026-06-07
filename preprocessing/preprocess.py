@@ -58,22 +58,11 @@ def preprocess_info(input_path, output_path, df_basket):
     # 4. Impute Missing Values
     print("Imputing missing values...")
     
-    # Category spend columns: Impute missing values with 0
-    spend_cols = [
-        'lifetime_spend_groceries', 'lifetime_spend_electronics', 'lifetime_spend_vegetables',
-        'lifetime_spend_nonalcohol_drinks', 'lifetime_spend_alcohol_drinks',
-        'lifetime_spend_meat', 'lifetime_spend_fish', 'lifetime_spend_hygiene',
-        'lifetime_spend_petfood', 'lifetime_spend_videogames'
-    ]
-    for col in spend_cols:
-        if col in df_info.columns:
-            df_info[col] = df_info[col].fillna(0.0)
-            
-    # Complaints: Impute missing complaints with 0.0 (assuming no complaints if missing)
+    # 4.1 Impute complaints with 0.0 (assuming no complaints if missing)
     if 'number_complaints' in df_info.columns:
         df_info['number_complaints'] = df_info['number_complaints'].fillna(0.0)
         
-    # Demographic and store visit variables: Impute missing values with medians
+    # 4.2 Impute demographic and store visit variables with medians
     impute_median_cols = [
         'kids_home', 'teens_home', 'distinct_stores_visited', 'typical_hour',
         'percentage_of_products_bought_promotion', 'age', 'year_first_transaction'
@@ -82,6 +71,47 @@ def preprocess_info(input_path, output_path, df_basket):
         if col in df_info.columns:
             median_val = df_info[col].median()
             df_info[col] = df_info[col].fillna(median_val)
+            
+    # 4.3 Impute category spend columns using KNNImputer
+    print("Imputing category spend columns using KNN Imputer...")
+    spend_cols = [
+        'lifetime_spend_groceries', 'lifetime_spend_electronics', 'lifetime_spend_vegetables',
+        'lifetime_spend_nonalcohol_drinks', 'lifetime_spend_alcohol_drinks',
+        'lifetime_spend_meat', 'lifetime_spend_fish', 'lifetime_spend_hygiene',
+        'lifetime_spend_petfood', 'lifetime_spend_videogames'
+    ]
+    
+    # Extract temporary demographic features (with no missing values now) to guide KNN matching
+    df_info['customer_gender'] = df_info['customer_gender'].fillna(df_info['customer_gender'].mode()[0])
+    encoded_demographics = pd.get_dummies(df_info[['customer_gender', 'education_level']], dtype=int)
+    
+    demographic_cols = [
+        'kids_home', 'teens_home', 'number_complaints', 'distinct_stores_visited', 
+        'typical_hour', 'percentage_of_products_bought_promotion', 'age', 
+        'year_first_transaction', 'has_loyalty_card'
+    ]
+    
+    # Build combined DataFrame for matching
+    matching_cols = demographic_cols + list(encoded_demographics.columns) + spend_cols
+    matching_df = pd.concat([df_info[demographic_cols], encoded_demographics, df_info[spend_cols]], axis=1)
+    
+    # Scale combined features to ensure distance calculation is unit-independent
+    from sklearn.preprocessing import StandardScaler
+    from sklearn.impute import KNNImputer
+    
+    scaler = StandardScaler()
+    scaled_matching = scaler.fit_transform(matching_df)
+    
+    # Fit and transform KNNImputer (n_neighbors=5)
+    imputer = KNNImputer(n_neighbors=5)
+    imputed_scaled = imputer.fit_transform(scaled_matching)
+    
+    # Inverse transform to retrieve raw currencies/scales
+    imputed_raw = scaler.inverse_transform(imputed_scaled)
+    imputed_df = pd.DataFrame(imputed_raw, columns=matching_cols)
+    
+    # Assign imputed spends back to original DataFrame
+    df_info[spend_cols] = imputed_df[spend_cols]
             
     # 5. Feature Engineering: Total Spend (Done after imputation to avoid missing sums)
     print("Computing total spending feature...")
