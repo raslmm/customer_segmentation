@@ -3,7 +3,7 @@ import numpy as np
 import ast
 import os
 
-# Based on the ensights from EDA, I did a centralized preprocessing of customer and basket data.
+# Based on the ensights from EDA, I did a preprocessing of customer and basket data.
 
 def clean_and_parse_basket(goods_str):
     """
@@ -58,7 +58,7 @@ def preprocess_info(input_path, output_path, df_basket):
     # 4. Impute Missing Values
     print("Imputing missing values...")
     
-    # Category spend columns: Impute missing values with 0.0 (assuming no spend in that category if missing)
+    # Category spend columns: Impute missing values with 0
     spend_cols = [
         'lifetime_spend_groceries', 'lifetime_spend_electronics', 'lifetime_spend_vegetables',
         'lifetime_spend_nonalcohol_drinks', 'lifetime_spend_alcohol_drinks',
