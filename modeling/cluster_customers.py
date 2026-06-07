@@ -7,7 +7,7 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.cluster import KMeans
 from sklearn.metrics import silhouette_score
 
-# Helper script for clustering the customer info data.
+# Helper script for clustering the customer info data with DBSCAN and UMAP.
 
 def load_data(file_path):
     """Loads the preprocessed customer info dataset."""
@@ -20,16 +20,16 @@ def scale_features(df):
     """
     Prepares and scales the features for clustering.
     Excludes identifiers, geospatial coordinates, redundant metrics (total_spend),
-    and scaled categorical dummy variables to ensure high-quality K-Means clustering.
+    outlier indicators, and scaled categorical dummy variables to ensure high-quality clustering.
     """
     cols_to_exclude = [
-        'customer_id', 'cluster', 'latitude', 'longitude', 'total_spend',
+        'customer_id', 'cluster', 'is_outlier', 'latitude', 'longitude', 'total_spend',
         'customer_gender_female', 'customer_gender_male',
         'education_level_Bsc', 'education_level_Msc', 'education_level_Other', 'education_level_Phd'
     ]
     features_df = df.drop(columns=cols_to_exclude, errors='ignore')
     
-    # Scale all features to ensure equal distance weighting in K-Means
+    # Scale all features to ensure equal distance weighting in K-Means/DBSCAN
     scaler = StandardScaler()
     scaled_array = scaler.fit_transform(features_df)
     
@@ -95,12 +95,47 @@ def evaluate_and_plot_kmeans(scaled_data, max_k=8, sample_size=5000, random_stat
 
 def run_final_clustering(df, scaled_data, n_clusters, random_state=42):
     """
-    Runs K-Means with the chosen cluster count, adds the labels to the
-    dataframe, and saves the output files.
+    Runs DBSCAN to isolate multidimensional outliers (using ball_tree to avoid MemoryError).
+    Runs K-Means with the chosen cluster count on the clean data.
+    Assigns outliers to their nearest K-Means cluster using Euclidean distance.
+    Saves the assignments and returns the dataframe.
     """
-    print(f"Running final K-Means model with {n_clusters} clusters...")
+    from sklearn.cluster import DBSCAN
+    from sklearn.metrics.pairwise import euclidean_distances
+
+    # 1. Run DBSCAN for Outlier Detection (using ball_tree to protect memory)
+    print("Running DBSCAN for outlier detection (eps=5.0, min_samples=44, algorithm='ball_tree')...")
+    dbscan = DBSCAN(eps=5.0, min_samples=44, algorithm='ball_tree')
+    db_labels = dbscan.fit_predict(scaled_data)
+    
+    is_outlier = (db_labels == -1)
+    n_outliers = np.sum(is_outlier)
+    print(f"DBSCAN detected {n_outliers} outliers ({n_outliers / len(df) * 100:.2f}%)")
+    
+    df['is_outlier'] = is_outlier.astype(int)
+    
+    # Separate data into clean and outlier sets
+    scaled_clean = scaled_data[~is_outlier]
+    scaled_outliers = scaled_data[is_outlier]
+    
+    # 2. Train K-Means on Clean Data
+    print(f"Running K-Means model with {n_clusters} clusters on clean data (n={len(scaled_clean)})...")
     kmeans = KMeans(n_clusters=n_clusters, random_state=random_state, n_init=10)
-    df['cluster'] = kmeans.fit_predict(scaled_data)
+    clean_labels = kmeans.fit_predict(scaled_clean)
+    
+    # Initialize array for final labels
+    final_clusters = np.zeros(len(df), dtype=int)
+    final_clusters[~is_outlier] = clean_labels
+    
+    # 3. Assign Outliers to Nearest Cluster Centroid
+    if n_outliers > 0:
+        print("Mapping DBSCAN outliers to their closest K-Means centroids...")
+        centroids = kmeans.cluster_centers_
+        dist_matrix = euclidean_distances(scaled_outliers, centroids)
+        outlier_labels = np.argmin(dist_matrix, axis=1)
+        final_clusters[is_outlier] = outlier_labels
+        
+    df['cluster'] = final_clusters
     
     # Define paths
     base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -117,6 +152,63 @@ def run_final_clustering(df, scaled_data, n_clusters, random_state=42):
     print(f"Saved customer mapping file to: {mapping_path}")
     
     return df
+
+def plot_umap_clusters(scaled_data, labels, is_outlier, random_state=42):
+    """
+    Projects the full scaled dataset to 2D using UMAP and generates a scatter plot.
+    Points are colored by their cluster label, and outliers are plotted with a distinct shape.
+    """
+    import umap
+    print("Generating 2D UMAP embedding of the full dataset (n=33038)...")
+    
+    # Fit UMAP
+    reducer = umap.UMAP(n_neighbors=15, min_dist=0.1, random_state=random_state)
+    embedding = reducer.fit_transform(scaled_data)
+    
+    # Convert to DataFrame
+    umap_df = pd.DataFrame(embedding, columns=['UMAP 1', 'UMAP 2'])
+    umap_df['cluster'] = labels.values if isinstance(labels, pd.Series) else labels
+    umap_df['is_outlier'] = is_outlier.values if isinstance(is_outlier, pd.Series) else is_outlier
+    
+    plt.figure(figsize=(10, 8))
+    sns.set_theme(style="whitegrid")
+    
+    # Plot non-outliers
+    sns.scatterplot(
+        data=umap_df[umap_df['is_outlier'] == 0],
+        x='UMAP 1', y='UMAP 2',
+        hue='cluster',
+        palette='Set1',
+        alpha=0.6,
+        s=15,
+        edgecolor=None
+    )
+    
+    # Highlight outliers
+    if umap_df['is_outlier'].sum() > 0:
+        sns.scatterplot(
+            data=umap_df[umap_df['is_outlier'] == 1],
+            x='UMAP 1', y='UMAP 2',
+            hue='cluster',
+            palette='Set1',
+            marker='X',
+            s=40,
+            edgecolor='black',
+            linewidth=0.5,
+            legend=False
+        )
+        
+    plt.title('UMAP 2D Projection: Customer Segments & DBSCAN Outliers', fontsize=14, fontweight='bold')
+    plt.xlabel('UMAP Dimension 1', fontsize=11)
+    plt.ylabel('UMAP Dimension 2', fontsize=11)
+    plt.tight_layout()
+    
+    # Save the plot
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    plot_path = os.path.join(base_dir, "umap_clusters.png")
+    plt.savefig(plot_path, dpi=300)
+    plt.close()
+    print(f"Saved UMAP cluster plot to: {plot_path}")
 
 def plot_cluster_profiles(df_clustered):
     """
@@ -148,7 +240,7 @@ def plot_cluster_profiles(df_clustered):
         means = df_clustered.groupby('cluster')[col].mean().reset_index()
         
         # Plot
-        sns.barplot(data=means, x='cluster', y=col, ax=ax, palette='Set2')
+        sns.barplot(data=means, x='cluster', y=col, ax=ax, palette='Set2', hue='cluster', legend=False)
         ax.set_title(title, fontsize=12, fontweight='bold')
         ax.set_xlabel('Cluster', fontsize=10)
         ax.set_ylabel('')
@@ -184,11 +276,21 @@ def main():
     df = load_data(input_path)
     scaled_data, _, _ = scale_features(df)
     
-    # Run evaluation and save WCSS/Silhouette plot
-    evaluate_and_plot_kmeans(scaled_data, max_k=8)
+    # Run DBSCAN temporarily using ball_tree to isolate outliers for K-Means evaluation
+    from sklearn.cluster import DBSCAN
+    dbscan = DBSCAN(eps=5.0, min_samples=44, algorithm='ball_tree')
+    db_labels = dbscan.fit_predict(scaled_data)
+    is_outlier = (db_labels == -1)
+    scaled_clean = scaled_data[~is_outlier]
     
-    # Run K-Means with 3 clusters
+    # Run K-Means evaluation on clean data and save WCSS/Silhouette plot
+    evaluate_and_plot_kmeans(scaled_clean, max_k=8)
+    
+    # Run final K-Means with 3 clusters, separating outliers and mapping them back to centroids
     df_clustered = run_final_clustering(df, scaled_data, n_clusters=3)
+    
+    # Generate and save UMAP clusters plot on the full dataset
+    plot_umap_clusters(scaled_data, df_clustered['cluster'], df_clustered['is_outlier'])
     
     # Generate and save cluster profiles plot
     plot_cluster_profiles(df_clustered)
