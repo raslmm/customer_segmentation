@@ -24,6 +24,7 @@ def scale_features(df):
     """
     cols_to_exclude = [
         'customer_id', 'cluster', 'is_outlier', 'latitude', 'longitude', 'total_spend',
+        'total_items_bought',
         'customer_gender_female', 'customer_gender_male',
         'education_level_Bsc', 'education_level_Msc', 'education_level_Other', 'education_level_Phd'
     ]

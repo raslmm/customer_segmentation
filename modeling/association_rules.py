@@ -24,7 +24,7 @@ def load_transaction_data(basket_path, clustered_path):
     
     return df_merged
 
-def mine_rules_for_segment(transactions, segment_name, min_support=0.01, min_confidence=0.1):
+def mine_rules_for_segment(transactions, segment_name, min_support=0.01, min_confidence=0.1, min_lift=1.0):
     """
     Applies FP-Growth and mines association rules for a list of transactions.
     Converts frozensets to strings and adds segment metadata.
@@ -50,8 +50,8 @@ def mine_rules_for_segment(transactions, segment_name, min_support=0.01, min_con
         return pd.DataFrame()
         
     # Mine association rules
-    print(f"Generating association rules (min_lift_threshold=1.0)...")
-    rules = association_rules(frequent_itemsets, metric="lift", min_threshold=1.0)
+    print(f"Generating association rules (min_lift_threshold={min_lift})...")
+    rules = association_rules(frequent_itemsets, metric="lift", min_threshold=min_lift)
     
     if len(rules) == 0:
         print("No association rules found.")
@@ -95,18 +95,39 @@ def main():
     
     # 1. Mine rules globally (all customers)
     global_transactions = df_merged['goods_list'].tolist()
-    global_rules = mine_rules_for_segment(global_transactions, "Global", min_support=0.01, min_confidence=0.1)
+    global_rules = mine_rules_for_segment(
+        global_transactions, 
+        "Global", 
+        min_support=0.01, 
+        min_confidence=0.15, 
+        min_lift=1.2
+    )
     if not global_rules.empty:
         all_rules.append(global_rules)
         print("\nTop 5 Global Rules:")
         print(global_rules[['antecedents', 'consequents', 'support', 'confidence', 'lift']].head(5))
         
-    # 2. Mine rules specifically for each cluster
+    # 2. Mine rules specifically for each cluster with tailored parameters
+    cluster_params = {
+        0: {"min_support": 0.02, "min_confidence": 0.25, "min_lift": 1.5},
+        1: {"min_support": 0.01, "min_confidence": 0.15, "min_lift": 1.2},
+        2: {"min_support": 0.015, "min_confidence": 0.20, "min_lift": 1.3}  
+    }
+    
     clusters = sorted(df_merged['cluster'].unique())
     for cluster_id in clusters:
         cluster_txs = df_merged[df_merged['cluster'] == cluster_id]['goods_list'].tolist()
         segment_name = f"Cluster {cluster_id}"
-        cluster_rules = mine_rules_for_segment(cluster_txs, segment_name, min_support=0.01, min_confidence=0.1)
+        
+        # Retrieve tailored parameters for this cluster
+        params = cluster_params.get(cluster_id, {"min_support": 0.01, "min_confidence": 0.1, "min_lift": 1.0})
+        cluster_rules = mine_rules_for_segment(
+            cluster_txs, 
+            segment_name, 
+            min_support=params["min_support"], 
+            min_confidence=params["min_confidence"], 
+            min_lift=params["min_lift"]
+        )
         
         if not cluster_rules.empty:
             all_rules.append(cluster_rules)
