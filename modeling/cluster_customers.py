@@ -94,22 +94,15 @@ def evaluate_and_plot_kmeans(scaled_data, max_k=8, sample_size=5000, random_stat
     plt.close()
     print(f"Saved evaluation plot to: {plot_path}")
 
-def run_final_clustering(df, scaled_data, n_clusters, random_state=42):
+def run_final_clustering(df, scaled_data, is_outlier, n_clusters, random_state=42):
     """
-    Runs DBSCAN to isolate multidimensional outliers (using ball_tree to avoid MemoryError).
     Runs K-Means with the chosen cluster count on the clean data.
     Assigns outliers to their nearest K-Means cluster using Euclidean distance.
     Saves the assignments and returns the dataframe.
     """
-    from sklearn.cluster import DBSCAN
+    from sklearn.cluster import KMeans
     from sklearn.metrics.pairwise import euclidean_distances
 
-    # 1. Run DBSCAN for Outlier Detection (using ball_tree to protect memory)
-    print("Running DBSCAN for outlier detection (eps=5.0, min_samples=44, algorithm='ball_tree')...")
-    dbscan = DBSCAN(eps=5.0, min_samples=44, algorithm='ball_tree')
-    db_labels = dbscan.fit_predict(scaled_data)
-    
-    is_outlier = (db_labels == -1)
     n_outliers = np.sum(is_outlier)
     print(f"DBSCAN detected {n_outliers} outliers ({n_outliers / len(df) * 100:.2f}%)")
     
@@ -277,7 +270,8 @@ def main():
     df = load_data(input_path)
     scaled_data, _, _ = scale_features(df)
     
-    # Run DBSCAN temporarily using ball_tree to isolate outliers for K-Means evaluation
+    # Run DBSCAN for Outlier Detection (using ball_tree to protect memory)
+    print("Running DBSCAN for outlier detection (eps=5.0, min_samples=44, algorithm='ball_tree')...")
     from sklearn.cluster import DBSCAN
     dbscan = DBSCAN(eps=5.0, min_samples=44, algorithm='ball_tree')
     db_labels = dbscan.fit_predict(scaled_data)
@@ -288,7 +282,7 @@ def main():
     evaluate_and_plot_kmeans(scaled_clean, max_k=8)
     
     # Run final K-Means with 3 clusters, separating outliers and mapping them back to centroids
-    df_clustered = run_final_clustering(df, scaled_data, n_clusters=3)
+    df_clustered = run_final_clustering(df, scaled_data, is_outlier, n_clusters=3)
     
     # Generate and save UMAP clusters plot on the full dataset
     plot_umap_clusters(scaled_data, df_clustered['cluster'], df_clustered['is_outlier'])
