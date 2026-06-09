@@ -24,7 +24,7 @@ def scale_features(df):
     """
     cols_to_exclude = [
         'customer_id', 'cluster', 'is_outlier', 'latitude', 'longitude', 'total_spend',
-        'total_items_bought',
+        'total_items_bought', 'year_first_transaction',
         'customer_gender_female', 'customer_gender_male',
         'education_level_Bsc', 'education_level_Msc', 'education_level_Other', 'education_level_Phd'
     ]
@@ -210,6 +210,9 @@ def plot_cluster_profiles(df_clustered):
     """
     print("Generating cluster profiling plot...")
     
+    # Add a combined academic degree rate feature for visual profiling
+    df_clustered['degree_rate'] = 1 - df_clustered['education_level_Other']
+    
     # We want to plot several key features across clusters
     features_to_plot = [
         ('total_spend', 'Total Spend ($)', 'crest'),
@@ -220,7 +223,7 @@ def plot_cluster_profiles(df_clustered):
         ('kids_home', 'Kids at Home', 'Blues'),
         ('teens_home', 'Teens at Home', 'Oranges'),
         ('has_loyalty_card', 'Loyalty Card Rate', 'autumn'),
-        ('number_complaints', 'Complaints (Mean)', 'Reds')
+        ('degree_rate', 'Academic Degree Rate', 'Reds')
     ]
     
     # Set up matplotlib figure
@@ -245,7 +248,7 @@ def plot_cluster_profiles(df_clustered):
             if col == 'total_spend':
                 ax.annotate(f"${val:,.2f}", (p.get_x() + p.get_width() / 2., val),
                             ha='center', va='center', xytext=(0, 5), textcoords='offset points', fontsize=9)
-            elif col == 'has_loyalty_card':
+            elif col in ['has_loyalty_card', 'degree_rate']:
                 ax.annotate(f"{val*100:.1f}%", (p.get_x() + p.get_width() / 2., val),
                             ha='center', va='center', xytext=(0, 5), textcoords='offset points', fontsize=9)
             else:
@@ -282,7 +285,7 @@ def main():
     evaluate_and_plot_kmeans(scaled_clean, max_k=8)
     
     # Run final K-Means with 3 clusters, separating outliers and mapping them back to centroids
-    df_clustered = run_final_clustering(df, scaled_data, is_outlier, n_clusters=3)
+    df_clustered = run_final_clustering(df, scaled_data, is_outlier, n_clusters=4)
     
     # Generate and save UMAP clusters plot on the full dataset
     plot_umap_clusters(scaled_data, df_clustered['cluster'], df_clustered['is_outlier'])
