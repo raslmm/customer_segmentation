@@ -282,7 +282,7 @@ def main():
     scaled_clean = scaled_data[~is_outlier]
     
     # Run K-Means evaluation on clean data and save WCSS/Silhouette plot
-    evaluate_and_plot_kmeans(scaled_clean, max_k=8)
+    evaluate_and_plot_kmeans(scaled_clean, max_k=12)
     
     # Run final K-Means with 3 clusters, separating outliers and mapping them back to centroids
     df_clustered = run_final_clustering(df, scaled_data, is_outlier, n_clusters=4)
