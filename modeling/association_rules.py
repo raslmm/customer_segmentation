@@ -110,8 +110,9 @@ def main():
     # 2. Mine rules specifically for each cluster with tailored parameters
     cluster_params = {
         0: {"min_support": 0.02, "min_confidence": 0.25, "min_lift": 1.5},
-        1: {"min_support": 0.01, "min_confidence": 0.15, "min_lift": 1.2},
-        2: {"min_support": 0.015, "min_confidence": 0.20, "min_lift": 1.3}  
+        1: {"min_support": 0.015, "min_confidence": 0.20, "min_lift": 1.3},
+        2: {"min_support": 0.015, "min_confidence": 0.20, "min_lift": 1.3},
+        3: {"min_support": 0.02, "min_confidence": 0.25, "min_lift": 1.5}  
     }
     
     clusters = sorted(df_merged['cluster'].unique())
